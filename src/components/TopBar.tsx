@@ -3,14 +3,13 @@ import { Upload } from 'lucide-react';
 import type { AppLanguage } from '../types/pdfCloner';
 import { t } from '../utils/i18n';
 
-export type ActiveNavSection = 'workspace' | 'naming' | 'results';
+export type ActiveNavSection = 'workspace' | 'numbering' | 'naming' | 'results';
 
 interface TopBarProps {
   lang: AppLanguage;
   activeSection: ActiveNavSection;
   resultsCount: number;
   onSelectSection: (section: ActiveNavSection) => void;
-  onOpenExeModal: () => void;
   onTriggerUpload: () => void;
 }
 
@@ -19,7 +18,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   activeSection,
   resultsCount,
   onSelectSection,
-  onOpenExeModal,
   onTriggerUpload,
 }) => {
   const copy = t(lang);
@@ -53,6 +51,17 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => onSelectSection('numbering')}
+          className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600 ${
+            activeSection === 'numbering'
+              ? 'border-blue-700 text-slate-900'
+              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+          }`}
+        >
+          {copy.navNumbering}
+        </button>
+        <button
+          type="button"
           onClick={() => onSelectSection('naming')}
           className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600 ${
             activeSection === 'naming'
@@ -72,13 +81,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           }`}
         >
           {resultsCount > 0 ? `${copy.navResults} (${resultsCount})` : copy.navResults}
-        </button>
-        <button
-          type="button"
-          onClick={onOpenExeModal}
-          className="py-1 border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
-        >
-          {copy.navExe}
         </button>
       </nav>
 

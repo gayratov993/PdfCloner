@@ -7,7 +7,6 @@ export const COPY = {
     navNumbering: 'Raqamlash',
     navNaming: 'Fayl nomlari',
     navResults: 'Natijalar',
-    navExe: 'Kompyuter (.EXE)',
     topCtaUpload: 'PDF tanlash',
     loadSample: 'Namuna PDF yuklash',
     dropTitle: 'Kompyuterdan PDF faylni tanlang yoki shu yerga tashlang',
@@ -72,12 +71,7 @@ export const COPY = {
     colAction: 'Amal',
     savedToFolderSuccess: 'ta PDF fayl tanlangan papkaga muvaffaqiyatli saqlandi!',
     folderApiUnsupported:
-      'Brauzer to‘g‘ridan-to‘g‘ri papkaga yozishga ruxsat bermadi — ZIP arxiv orqali yuklab oling yoki Kompyuter (.EXE) versiyasidan foydalaning.',
-    exeTitle: 'Kompyuter uchun .EXE Setup yaratish',
-    exeSubtitle:
-      'PDF Cloner ilovasini Windows kompyuterlariga o‘rnatiladigan tayyor Setup (.exe) faylga aylantiring va do‘stingizga yuboring.',
-    exeDownloadBuilder: 'Desktop (.EXE) loyiha paketini yuklash (.zip)',
-    exeInstallBrowser: 'Brauzer orqali ish stoliga o‘rnatish',
+      'Brauzer to‘g‘ridan-to‘g‘ri papkaga yozishga ruxsat bermadi — ZIP arxiv orqali yuklab oling.',
     closeBtn: 'Yopish',
     noTextFound: 'Qidiruv bo‘yicha matn topilmadi',
     selectedAnchorPrefix: 'Tanlangan matn:',
@@ -89,7 +83,6 @@ export const COPY = {
     navNumbering: 'Numbering',
     navNaming: 'File Naming',
     navResults: 'Results',
-    navExe: 'Desktop (.EXE)',
     topCtaUpload: 'Choose PDF',
     loadSample: 'Load Sample PDF',
     dropTitle: 'Select a PDF from your computer or drop it here',
@@ -154,12 +147,7 @@ export const COPY = {
     colAction: 'Action',
     savedToFolderSuccess: 'PDF files saved to your selected folder!',
     folderApiUnsupported:
-      'Direct folder saving is restricted in this browser frame — use Download ZIP or the Desktop (.EXE) app.',
-    exeTitle: 'Windows .EXE Setup Builder',
-    exeSubtitle:
-      'Package PDF Cloner into a standalone Windows Setup (.exe) installer you can share with your friend.',
-    exeDownloadBuilder: 'Download Desktop (.EXE) Project (.zip)',
-    exeInstallBrowser: 'Install App to Desktop',
+      'Direct folder saving is restricted in this browser frame — use Download ZIP instead.',
     closeBtn: 'Close',
     noTextFound: 'No matching text found',
     selectedAnchorPrefix: 'Selected text:',

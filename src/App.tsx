@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { ConfigSidebar, type SidebarTab } from './components/ConfigSidebar';
-import { ExeSetupModal } from './components/ExeSetupModal';
 import { PdfCanvasStage } from './components/PdfCanvasStage';
 import { ResultsPanel } from './components/ResultsPanel';
 import { TopBar, type ActiveNavSection } from './components/TopBar';
@@ -79,7 +78,6 @@ export default function App() {
   const [lang, setLang] = useState<AppLanguage>('uz');
   const [activeNav, setActiveNav] = useState<ActiveNavSection>('workspace');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('placement');
-  const [exeModalOpen, setExeModalOpen] = useState(false);
 
   const [sourceBytes, setSourceBytes] = useState<Uint8Array | null>(null);
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
@@ -103,7 +101,6 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const copy = t(lang);
   const win = window as DirectoryPickerWindow;
-  const isDesktopExe = Boolean(win.electronAPI?.isDesktopExe);
 
   const loadPdfFromBytes = useCallback(async (bytes: Uint8Array, rawFilename: string) => {
     setIsLoadingPdf(true);
@@ -172,6 +169,8 @@ export default function App() {
     setActiveNav(section);
     if (section === 'naming') {
       setSidebarTab('naming');
+    } else if (section === 'numbering') {
+      setSidebarTab('numbering');
     } else if (section === 'workspace') {
       setSidebarTab('placement');
     }
@@ -280,7 +279,6 @@ export default function App() {
         activeSection={activeNav}
         resultsCount={generatedClones.length}
         onSelectSection={handleSelectNav}
-        onOpenExeModal={() => setExeModalOpen(true)}
         onTriggerUpload={() => fileInputRef.current?.click()}
       />
 
@@ -290,7 +288,7 @@ export default function App() {
           type="button"
           onClick={() => handleSelectNav('workspace')}
           className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
-            activeNav === 'workspace' ? 'bg-blue-50 text-blue-700' : 'text-slate-600'
+            activeNav !== 'results' ? 'bg-blue-50 text-blue-700' : 'text-slate-600'
           }`}
         >
           {copy.navWorkspace}
@@ -303,13 +301,6 @@ export default function App() {
           }`}
         >
           {copy.navResults} {generatedClones.length > 0 ? `(${generatedClones.length})` : ''}
-        </button>
-        <button
-          type="button"
-          onClick={() => setExeModalOpen(true)}
-          className="px-3 py-1.5 text-xs font-semibold rounded-md text-slate-600 whitespace-nowrap"
-        >
-          {copy.navExe}
         </button>
       </div>
 
@@ -394,13 +385,6 @@ export default function App() {
           />
         )}
       </main>
-
-      <ExeSetupModal
-        lang={lang}
-        open={exeModalOpen}
-        isDesktopExe={isDesktopExe}
-        onClose={() => setExeModalOpen(false)}
-      />
     </div>
   );
 }
