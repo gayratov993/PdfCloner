@@ -1,0 +1,23 @@
+name: Build Windows Setup EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --legacy-peer-deps
+      - run: npm install --no-save --legacy-peer-deps electron electron-builder
+      - run: npm run build
+      - run: npx electron-builder --win --config electron-builder.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PDF-Cloner-Windows-Setup
+          path: dist-electron/*.exe
