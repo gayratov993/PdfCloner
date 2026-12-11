@@ -1,5 +1,5 @@
 import * as pdfjsLib from 'pdfjs-dist';
-import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import type { PageViewport, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import JSZip from 'jszip';
@@ -11,6 +11,7 @@ import type {
   StampFontFamily,
 } from '../types/pdfCloner';
 import {
+  estimateTextWidthPt,
   formatCloneFilename,
   formatCloneNumber,
   hexToRgbNormalized,
@@ -24,6 +25,78 @@ export interface InspectedPdf {
   pdfDoc: PDFDocumentProxy;
   pages: PageDimension[];
   textItems: ExtractedTextItem[];
+}
+
+export function getStampCssFontFamily(family: StampFontFamily): string {
+  switch (family) {
+    case 'times':
+      return 'PDFTimesNewRoman';
+    case 'serif':
+      return 'PDFSerif';
+    case 'mono':
+      return 'PDFMono';
+    case 'sans':
+    default:
+      return 'PDFSans';
+  }
+}
+
+let previewFontsPromise: Promise<void> | null = null;
+
+export function ensurePreviewFontsLoaded(): Promise<void> {
+  if (typeof FontFace === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve();
+  }
+  if (previewFontsPromise) return previewFontsPromise;
+
+  const definitions: Array<{ family: string; url: string; weight: string }> = [
+    { family: 'PDFTimesNewRoman', url: './fonts/LiberationSerif-Regular.ttf', weight: '400' },
+    { family: 'PDFTimesNewRoman', url: './fonts/LiberationSerif-Bold.ttf', weight: '700' },
+    { family: 'PDFSans', url: './fonts/DejaVuSans.ttf', weight: '400' },
+    { family: 'PDFSans', url: './fonts/DejaVuSans-Bold.ttf', weight: '700' },
+    { family: 'PDFSerif', url: './fonts/DejaVuSerif.ttf', weight: '400' },
+    { family: 'PDFSerif', url: './fonts/DejaVuSerif-Bold.ttf', weight: '700' },
+    { family: 'PDFMono', url: './fonts/JetBrainsMono-Regular.ttf', weight: '400' },
+    { family: 'PDFMono', url: './fonts/JetBrainsMono-Regular.ttf', weight: '700' },
+  ];
+
+  previewFontsPromise = Promise.all(
+    definitions.map(async (def) => {
+      try {
+        const face = new FontFace(def.family, `url(${def.url})`, { weight: def.weight });
+        const loaded = await face.load();
+        document.fonts.add(loaded);
+      } catch {
+        // Fallback gracefully if a font cannot load
+      }
+    })
+  ).then(() => undefined);
+
+  return previewFontsPromise;
+}
+
+let measureCanvasCtx: CanvasRenderingContext2D | null = null;
+
+export function measureTextWidthPt(
+  text: string,
+  family: StampFontFamily,
+  fontSize: number,
+  bold: boolean
+): number {
+  if (typeof document === 'undefined') {
+    return estimateTextWidthPt(text, fontSize, bold);
+  }
+  if (!measureCanvasCtx) {
+    const c = document.createElement('canvas');
+    measureCanvasCtx = c.getContext('2d');
+  }
+  if (!measureCanvasCtx) {
+    return estimateTextWidthPt(text, fontSize, bold);
+  }
+  const cssFamily = getStampCssFontFamily(family);
+  measureCanvasCtx.font = `${bold ? 700 : 400} ${fontSize}px "${cssFamily}", serif`;
+  const width = measureCanvasCtx.measureText(text).width;
+  return width > 0 ? width : estimateTextWidthPt(text, fontSize, bold);
 }
 
 export async function inspectPdfDocument(pdfBytes: Uint8Array): Promise<InspectedPdf> {
@@ -40,11 +113,14 @@ export async function inspectPdfDocument(pdfBytes: Uint8Array): Promise<Inspecte
     const page = await pdfDoc.getPage(pageNum);
     const viewport = page.getViewport({ scale: 1 });
     const pageIndex = pageNum - 1;
+    const rawView = page.view as [number, number, number, number];
 
     pages.push({
       pageIndex,
       width: viewport.width,
       height: viewport.height,
+      viewBox: [rawView[0], rawView[1], rawView[2], rawView[3]],
+      rotate: page.rotate,
     });
 
     const content = await page.getTextContent();
@@ -86,7 +162,7 @@ export async function renderPdfPageToCanvas(
   pageIndex: number,
   canvas: HTMLCanvasElement,
   scale: number
-): Promise<void> {
+): Promise<PageViewport | null> {
   if (activeRenderTask) {
     try {
       activeRenderTask.cancel();
@@ -106,7 +182,7 @@ export async function renderPdfPageToCanvas(
   canvas.style.height = `${Math.floor(viewport.height)}px`;
 
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return null;
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
@@ -119,9 +195,10 @@ export async function renderPdfPageToCanvas(
 
   try {
     await task.promise;
+    return viewport;
   } catch (err: unknown) {
     if (err instanceof Error && err.name === 'RenderingCancelledException') {
-      return;
+      return null;
     }
     throw err;
   } finally {
@@ -135,10 +212,12 @@ const fontBytesCache = new Map<string, Uint8Array>();
 
 async function loadStampFontBytes(family: StampFontFamily, bold: boolean): Promise<Uint8Array> {
   let path = './fonts/DejaVuSans.ttf';
-  if (family === 'sans') {
+  if (family === 'times') {
+    path = bold ? './fonts/LiberationSerif-Bold.ttf' : './fonts/LiberationSerif-Regular.ttf';
+  } else if (family === 'sans') {
     path = bold ? './fonts/DejaVuSans-Bold.ttf' : './fonts/DejaVuSans.ttf';
   } else if (family === 'serif') {
-    path = './fonts/DejaVuSerif.ttf';
+    path = bold ? './fonts/DejaVuSerif-Bold.ttf' : './fonts/DejaVuSerif.ttf';
   } else if (family === 'mono') {
     path = './fonts/JetBrainsMono-Regular.ttf';
   }
@@ -179,39 +258,28 @@ export async function generatePdfClones(
     doc.registerFontkit(fontkit);
     const embeddedFont = await doc.embedFont(fontBytes, { subset: true });
 
-    // Measure exact width with the actual embedded font
+    // Measure exact width with the actual embedded TTF font
     const exactWidth = embeddedFont.widthOfTextAtSize(formattedText, config.numbering.fontSize);
 
-    // Resolve spots using estimated math first, then adjust width precision for 'before' / 'replace'
-    const baseSpots = resolveTargetStampSpots(config, pages, textItems, currentPageIndex, formattedText);
+    // Resolve spots with exact width so 'before', 'after', and 'replace' match preview identically
+    const baseSpots = resolveTargetStampSpots(
+      config,
+      pages,
+      textItems,
+      currentPageIndex,
+      formattedText,
+      exactWidth
+    );
     const pdfPages = doc.getPages();
 
     for (const spot of baseSpots) {
       const targetPage = pdfPages[spot.pageIndex];
       if (!targetPage) continue;
 
-      let drawX = spot.x;
       let maskBox = spot.maskBox;
-
-      // Refine 'before' placement with exact font width if anchored
-      if (config.placement.mode === 'anchor' && config.placement.relativePosition === 'before') {
-        const anchor = textItems.find((t) => t.id === config.placement.selectedAnchorId);
-        if (anchor) {
-          const matchedAnchor =
-            spot.pageIndex === anchor.pageIndex
-              ? anchor
-              : textItems.find(
-                  (item) =>
-                    item.pageIndex === spot.pageIndex &&
-                    item.text.trim().toLowerCase() === anchor.text.trim().toLowerCase()
-                ) ?? anchor;
-          drawX = Math.max(4, matchedAnchor.x - config.placement.gapPt - exactWidth + config.placement.offsetX);
-        }
-      }
-
       if (config.numbering.maskBackground && !maskBox) {
         maskBox = {
-          x: drawX - 3,
+          x: spot.x - 3,
           y: spot.y - Math.max(3, config.numbering.fontSize * 0.22),
           width: exactWidth + 6,
           height: config.numbering.fontSize + 6,
@@ -229,7 +297,7 @@ export async function generatePdfClones(
       }
 
       targetPage.drawText(formattedText, {
-        x: drawX,
+        x: spot.x,
         y: spot.y,
         size: config.numbering.fontSize,
         font: embeddedFont,
@@ -272,7 +340,7 @@ export function triggerBrowserDownload(blobOrBytes: Blob | Uint8Array, filename:
   const blob =
     blobOrBytes instanceof Blob
       ? blobOrBytes
-      : new Blob([blobOrBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
+      : new Blob([blobOrBytes.slice().buffer], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

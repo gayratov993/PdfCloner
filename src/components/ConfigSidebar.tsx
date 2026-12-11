@@ -587,6 +587,7 @@ export const ConfigSidebar: React.FC<ConfigSidebarProps> = ({
                     }
                     className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
                   >
+                    <option value="times">Times New Roman</option>
                     <option value="sans">Sans (DejaVu)</option>
                     <option value="serif">Serif (Classic)</option>
                     <option value="mono">Mono (Code)</option>

@@ -204,15 +204,19 @@ export function resolveTargetStampSpots(
   pages: PageDimension[],
   textItems: ExtractedTextItem[],
   currentPageIndex: number,
-  sampleFormattedText: string
+  sampleFormattedText: string,
+  measuredStampWidthPt?: number
 ): ComputedStampSpot[] {
   if (pages.length === 0) return [];
 
-  const stampWidthPt = estimateTextWidthPt(
-    sampleFormattedText,
-    config.numbering.fontSize,
-    config.numbering.bold
-  );
+  const stampWidthPt =
+    typeof measuredStampWidthPt === 'number' && measuredStampWidthPt > 0
+      ? measuredStampWidthPt
+      : estimateTextWidthPt(
+          sampleFormattedText,
+          config.numbering.fontSize,
+          config.numbering.bold
+        );
   const stampHeightPt = config.numbering.fontSize;
 
   let targetPageIndices: number[] = [];
@@ -255,8 +259,13 @@ export function resolveTargetStampSpots(
   // Manual placement mode
   return targetPageIndices.map((pageIdx) => {
     const dim = pages[pageIdx] ?? pages[0];
-    const clampedX = Math.min(Math.max(8, config.placement.manualX + config.placement.offsetX), dim.width - 12);
-    const clampedY = Math.min(Math.max(8, config.placement.manualY + config.placement.offsetY), dim.height - 12);
+    const xMin = dim.viewBox?.[0] ?? 0;
+    const yMin = dim.viewBox?.[1] ?? 0;
+    const xMax = dim.viewBox?.[2] ?? dim.width;
+    const yMax = dim.viewBox?.[3] ?? dim.height;
+
+    const clampedX = Math.min(Math.max(xMin + 4, config.placement.manualX + config.placement.offsetX), xMax - 8);
+    const clampedY = Math.min(Math.max(yMin + 4, config.placement.manualY + config.placement.offsetY), yMax - 8);
     return {
       pageIndex: pageIdx,
       x: clampedX,

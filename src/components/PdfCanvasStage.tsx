@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { PageViewport, PDFDocumentProxy } from 'pdfjs-dist';
 import {
   ChevronLeft,
   ChevronRight,
@@ -20,7 +20,12 @@ import {
   formatCloneNumber,
   resolveTargetStampSpots,
 } from '../utils/clonerMath';
-import { renderPdfPageToCanvas } from '../utils/pdfEngine';
+import {
+  ensurePreviewFontsLoaded,
+  getStampCssFontFamily,
+  measureTextWidthPt,
+  renderPdfPageToCanvas,
+} from '../utils/pdfEngine';
 import { t } from '../utils/i18n';
 
 interface PdfCanvasStageProps {
@@ -66,15 +71,36 @@ export const PdfCanvasStage: React.FC<PdfCanvasStageProps> = ({
 }) => {
   const copy = t(lang);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [isDraggingFile, setIsDraggingFile] = React.useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [activeViewport, setActiveViewport] = useState<PageViewport | null>(null);
+  const [fontsLoadedTick, setFontsLoadedTick] = useState(0);
 
   const currentPageDim = pages[currentPageIndex] ?? { pageIndex: 0, width: 595.28, height: 841.89 };
 
   useEffect(() => {
-    if (!pdfDoc || !canvasRef.current) return;
-    renderPdfPageToCanvas(pdfDoc, currentPageIndex, canvasRef.current, zoom).catch((err) => {
-      console.error('PDF page render error:', err);
+    ensurePreviewFontsLoaded().then(() => {
+      setFontsLoadedTick((v) => v + 1);
     });
+  }, []);
+
+  useEffect(() => {
+    if (!pdfDoc || !canvasRef.current) {
+      setActiveViewport(null);
+      return;
+    }
+    let cancelled = false;
+    renderPdfPageToCanvas(pdfDoc, currentPageIndex, canvasRef.current, zoom)
+      .then((vp) => {
+        if (!cancelled && vp) {
+          setActiveViewport(vp);
+        }
+      })
+      .catch((err) => {
+        console.error('PDF page render error:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [pdfDoc, currentPageIndex, zoom]);
 
   const currentPageTextItems = useMemo(
@@ -92,18 +118,83 @@ export const PdfCanvasStage: React.FC<PdfCanvasStageProps> = ({
     [previewCloneIndex, config.numbering, config.naming]
   );
 
+  const measuredStampWidthPt = useMemo(() => {
+    void fontsLoadedTick;
+    return measureTextWidthPt(
+      previewText,
+      config.numbering.fontFamily,
+      config.numbering.fontSize,
+      config.numbering.bold
+    );
+  }, [
+    previewText,
+    config.numbering.fontFamily,
+    config.numbering.fontSize,
+    config.numbering.bold,
+    fontsLoadedTick,
+  ]);
+
   const activeSpotsForCurrentPage = useMemo(() => {
-    const spots = resolveTargetStampSpots(config, pages, textItems, currentPageIndex, previewText);
+    const spots = resolveTargetStampSpots(
+      config,
+      pages,
+      textItems,
+      currentPageIndex,
+      previewText,
+      measuredStampWidthPt
+    );
     return spots.filter((s) => s.pageIndex === currentPageIndex);
-  }, [config, pages, textItems, currentPageIndex, previewText]);
+  }, [config, pages, textItems, currentPageIndex, previewText, measuredStampWidthPt]);
+
+  const toViewportRect = (x: number, y: number, w: number, h: number) => {
+    if (activeViewport) {
+      const p1 = activeViewport.convertToViewportPoint(x, y);
+      const p2 = activeViewport.convertToViewportPoint(x + w, y + h);
+      return {
+        left: Math.min(p1[0], p2[0]),
+        top: Math.min(p1[1], p2[1]),
+        width: Math.abs(p2[0] - p1[0]),
+        height: Math.abs(p2[1] - p1[1]),
+      };
+    }
+    const xMin = currentPageDim.viewBox?.[0] ?? 0;
+    const yMax = currentPageDim.viewBox?.[3] ?? currentPageDim.height;
+    return {
+      left: (x - xMin) * zoom,
+      top: (yMax - y - h) * zoom,
+      width: w * zoom,
+      height: h * zoom,
+    };
+  };
+
+  const toViewportPoint = (x: number, y: number): [number, number] => {
+    if (activeViewport) {
+      const pt = activeViewport.convertToViewportPoint(x, y);
+      return [pt[0], pt[1]];
+    }
+    const xMin = currentPageDim.viewBox?.[0] ?? 0;
+    const yMax = currentPageDim.viewBox?.[3] ?? currentPageDim.height;
+    return [(x - xMin) * zoom, (yMax - y) * zoom];
+  };
 
   const handleCanvasSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!pdfDoc || config.placement.mode !== 'manual') return;
     const rect = e.currentTarget.getBoundingClientRect();
     const clickXPx = e.clientX - rect.left;
     const clickYPx = e.clientY - rect.top;
-    const xPt = clickXPx / zoom;
-    const yPt = currentPageDim.height - clickYPx / zoom;
+
+    if (activeViewport) {
+      const pdfPt = activeViewport.convertToPdfPoint(clickXPx, clickYPx);
+      // Center vertically around cursor height by shifting baseline down slightly
+      const baselineY = pdfPt[1] - config.numbering.fontSize * 0.32;
+      onSetManualCoords(currentPageIndex, Math.round(pdfPt[0]), Math.round(baselineY));
+      return;
+    }
+
+    const xMin = currentPageDim.viewBox?.[0] ?? 0;
+    const yMax = currentPageDim.viewBox?.[3] ?? currentPageDim.height;
+    const xPt = xMin + clickXPx / zoom;
+    const yPt = yMax - clickYPx / zoom - config.numbering.fontSize * 0.32;
     onSetManualCoords(currentPageIndex, Math.round(xPt), Math.round(yPt));
   };
 
@@ -115,6 +206,10 @@ export const PdfCanvasStage: React.FC<PdfCanvasStageProps> = ({
       onDropPdfFile(file);
     }
   };
+
+  const stageWidthPx = Math.floor((activeViewport?.width ?? currentPageDim.width * zoom));
+  const stageHeightPx = Math.floor((activeViewport?.height ?? currentPageDim.height * zoom));
+  const cssFontFamily = `"${getStampCssFontFamily(config.numbering.fontFamily)}", serif`;
 
   return (
     <section
@@ -172,7 +267,7 @@ export const PdfCanvasStage: React.FC<PdfCanvasStageProps> = ({
               aria-label={copy.zoomIn}
               disabled={!pdfDoc || zoom >= 2.2}
               onClick={() => onChangeZoom(Math.min(2.2, Number((zoom + 0.15).toFixed(2))))}
-              className={`p-1.5 rounded text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed`}
+              className="p-1.5 rounded text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
               <ZoomIn className="w-4 h-4" />
             </button>
@@ -282,8 +377,8 @@ export const PdfCanvasStage: React.FC<PdfCanvasStageProps> = ({
             data-testid="pdf-page-container"
             onClick={handleCanvasSurfaceClick}
             style={{
-              width: `${Math.floor(currentPageDim.width * zoom)}px`,
-              height: `${Math.floor(currentPageDim.height * zoom)}px`,
+              width: `${stageWidthPx}px`,
+              height: `${stageHeightPx}px`,
             }}
             className={`relative bg-white shadow-sm border border-slate-300 shrink-0 select-none ${
               config.placement.mode === 'manual' ? 'cursor-crosshair' : 'cursor-default'
@@ -295,10 +390,7 @@ export const PdfCanvasStage: React.FC<PdfCanvasStageProps> = ({
             {config.placement.mode === 'anchor' &&
               currentPageTextItems.map((item) => {
                 const isSelected = item.id === config.placement.selectedAnchorId;
-                const leftPx = item.x * zoom;
-                const topPx = (currentPageDim.height - item.y - item.height) * zoom;
-                const widthPx = Math.max(12, item.width * zoom);
-                const heightPx = Math.max(12, item.height * zoom * 1.15);
+                const box = toViewportRect(item.x, item.y, item.width, item.height);
 
                 return (
                   <button
@@ -310,10 +402,10 @@ export const PdfCanvasStage: React.FC<PdfCanvasStageProps> = ({
                       onSelectAnchor(item.id);
                     }}
                     style={{
-                      left: `${leftPx}px`,
-                      top: `${topPx}px`,
-                      width: `${widthPx}px`,
-                      height: `${heightPx}px`,
+                      left: `${box.left}px`,
+                      top: `${box.top}px`,
+                      width: `${Math.max(12, box.width)}px`,
+                      height: `${Math.max(12, box.height * 1.15)}px`,
                     }}
                     className={`absolute rounded-xs transition-colors cursor-pointer ${
                       isSelected
@@ -324,51 +416,62 @@ export const PdfCanvasStage: React.FC<PdfCanvasStageProps> = ({
                 );
               })}
 
-            {/* Live Rendered Stamp Preview Overlay */}
-            {activeSpotsForCurrentPage.map((spot, idx) => {
-              const fontPx = config.numbering.fontSize * zoom;
-              const leftPx = spot.x * zoom;
-              // PDF baseline Y -> CSS baseline offset approximation
-              const topPx = (currentPageDim.height - spot.y - config.numbering.fontSize * 0.82) * zoom;
+            {/* Exact Baseline-Locked SVG Stamp Preview Overlay */}
+            <svg
+              width={stageWidthPx}
+              height={stageHeightPx}
+              viewBox={`0 0 ${stageWidthPx} ${stageHeightPx}`}
+              className="absolute inset-0 pointer-events-none overflow-visible"
+            >
+              {activeSpotsForCurrentPage.map((spot, idx) => {
+                const [px, py] = toViewportPoint(spot.x, spot.y);
+                const fontPx = config.numbering.fontSize * zoom;
+                const measuredPx = measuredStampWidthPt * zoom;
+                const maskRect = spot.maskBox
+                  ? toViewportRect(
+                      spot.maskBox.x,
+                      spot.maskBox.y,
+                      Math.max(spot.maskBox.width, measuredStampWidthPt + 6),
+                      spot.maskBox.height
+                    )
+                  : null;
 
-              return (
-                <React.Fragment key={idx}>
-                  {spot.maskBox && (
-                    <div
-                      style={{
-                        left: `${spot.maskBox.x * zoom}px`,
-                        top: `${(currentPageDim.height - spot.maskBox.y - spot.maskBox.height) * zoom}px`,
-                        width: `${spot.maskBox.width * zoom}px`,
-                        height: `${spot.maskBox.height * zoom}px`,
-                      }}
-                      className="absolute bg-white pointer-events-none"
+                return (
+                  <g key={idx} data-testid="live-stamp-preview">
+                    {maskRect && (
+                      <rect
+                        x={maskRect.left}
+                        y={maskRect.top}
+                        width={maskRect.width}
+                        height={maskRect.height}
+                        fill="#FFFFFF"
+                      />
+                    )}
+                    <rect
+                      x={px - 2}
+                      y={py - fontPx * 0.86}
+                      width={measuredPx + 4}
+                      height={fontPx * 1.12}
+                      rx={2}
+                      fill={config.numbering.maskBackground ? '#FFFFFF' : 'rgba(239, 246, 255, 0.45)'}
+                      stroke="rgba(37, 99, 235, 0.7)"
+                      strokeWidth={1}
                     />
-                  )}
-                  <div
-                    data-testid="live-stamp-preview"
-                    style={{
-                      left: `${leftPx}px`,
-                      top: `${topPx}px`,
-                      fontSize: `${fontPx}px`,
-                      lineHeight: 1.1,
-                      color: config.numbering.colorHex,
-                      fontWeight: config.numbering.bold ? 700 : 400,
-                      fontFamily:
-                        config.numbering.fontFamily === 'mono'
-                          ? 'var(--font-mono)'
-                          : config.numbering.fontFamily === 'serif'
-                          ? 'Georgia, serif'
-                          : 'var(--font-sans)',
-                    }}
-                    className={`absolute pointer-events-none whitespace-nowrap px-1 -mx-1 rounded-xs ring-1 ring-blue-600/70 ${
-                      config.numbering.maskBackground ? 'bg-white' : 'bg-blue-50/40'
-                    }`}
-                  >
-                    {previewText}
-                  </div>
-                </React.Fragment>
-              );
-            })}
+                    <text
+                      x={px}
+                      y={py}
+                      dominantBaseline="alphabetic"
+                      fontFamily={cssFontFamily}
+                      fontWeight={config.numbering.bold ? 700 : 400}
+                      fontSize={fontPx}
+                      fill={config.numbering.colorHex}
+                    >
+                      {previewText}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
           </div>
         )}
       </div>

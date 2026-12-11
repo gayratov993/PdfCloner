@@ -6,12 +6,14 @@ export type AnchorRelativePosition = 'before' | 'after' | 'replace';
 
 export type PageScopeMode = 'current' | 'all' | 'custom';
 
-export type StampFontFamily = 'sans' | 'serif' | 'mono';
+export type StampFontFamily = 'times' | 'sans' | 'serif' | 'mono';
 
 export interface PageDimension {
   pageIndex: number; // 0-based
-  width: number; // PDF points
-  height: number; // PDF points
+  width: number; // PDF viewport width in points
+  height: number; // PDF viewport height in points
+  viewBox?: [number, number, number, number]; // [xMin, yMin, xMax, yMax]
+  rotate?: number;
 }
 
 export interface ExtractedTextItem {
